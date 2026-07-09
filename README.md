@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="images/banner.svg" alt="skill-librarian — audit &amp; index a large local Agent-Skills library" width="100%" />
+
 [![English](https://img.shields.io/badge/Language-English-2ea44f?style=for-the-badge)](README.md) &nbsp; [![中文](https://img.shields.io/badge/%E8%AF%AD%E8%A8%80-%E4%B8%AD%E6%96%87-555555?style=for-the-badge)](README.zh-CN.md)
 
 # skill-librarian
