@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/Python-3.9+-blue?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.9+" />
   <img src="https://img.shields.io/badge/Format-SKILL.md-crimson?style=for-the-badge" alt="SKILL.md" />
   <img src="https://img.shields.io/badge/Standard-agentskills.io-blueviolet?style=for-the-badge" alt="agentskills.io" />
-  <img src="https://img.shields.io/badge/Checks-8-purple?style=for-the-badge" alt="8 checks" />
+  <img src="https://img.shields.io/badge/Checks-9-purple?style=for-the-badge" alt="8 checks" />
   <a href="https://github.com/LeoLin990405/skill-librarian/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/LeoLin990405/skill-librarian/ci.yml?branch=main&style=for-the-badge&label=CI" alt="CI" /></a>
   <img src="https://img.shields.io/badge/License-MIT-yellowgreen?style=for-the-badge" alt="MIT" />
 </p>
@@ -32,7 +32,7 @@
 ```
                  ┌─────────────────────────────┐
   ~/.claude/     │        skill-librarian       │
-  skills/  ──▶   │  扫描 → 8 类检查 → findings   │  ──▶  报告 / --json
+  skills/  ──▶   │  扫描 → 9 类检查 → findings   │  ──▶  报告 / --json
   (SKILL.md ×N)  │            └─ --index ───────┼──▶   INDEX.md
                  └─────────────────────────────┘        退出码 0 / 1(CI)
 ```
@@ -49,6 +49,7 @@
 |---|---|---|
 | `frontmatter` | ❌ error | YAML 缺失/非法、`name` 与目录名不符、缺 description、BOM |
 | `dup-content` | ❌ error | `SKILL.md` 正文字节级相同 |
+| `near-dup` | ⚠️ warn | 正文 token 相似度 ≥ 90%(模糊;阈值经校准,不误报同模板脚手架) |
 | `collision` | ❌ error / ℹ️ info | `name:` 字段重复 / 名字后缀高度雷同 |
 | `desc` | ⚠️ warn | description 质量 &lt; 60/100(无 "Use when…" 触发词、过短、模板套话) |
 | `dup-desc` | ⚠️ warn | ≥ 3 个 skill 共用同一描述(检索噪声) |
@@ -76,9 +77,14 @@ skill-librarian --root ~/.codex/skills   # 体检另一个 agent 的 skills 目�
 skill-librarian --index                  # (重)写 <root>/INDEX.md
 skill-librarian --json                   # 机器可读 findings(stdout)
 skill-librarian --only dup-content,collision   # 只跑部分检查
+skill-librarian --against ~/.claude/skills     # 拿候选目录对现有库查撞名/重复
 skill-librarian --quiet                  # 只出汇总 + 退出码
 skill-librarian --fail-level warn        # CI:warn 也算失败
 ```
+
+### 晋升门(`--against`)
+
+`--against <库>` 把 `--root` 当作**候选包**,对现有库查撞名 + 相同/近重复内容——**在并入之前**拦下。它是给炼制管线当**晋升门**用的(比如 [grimoire](https://github.com/LeoLin990405/grimoire-skill) 的 `gate`:把一份源文档变成候选技能包):跑 `skill-librarian --root <新包> --against ~/.claude/skills`,非零退出就拒绝并入。
 
 干净时退出码 `0`,存在 ≥ `--fail-level`(默认 `error`)的 findings 时退出 `1`——可直接挂 CI 或 pre-commit:
 
@@ -108,10 +114,27 @@ skill-librarian --fail-level warn        # CI:warn 也算失败
 - **可移植** —— `--root` 指向任意 agent 的 skills 目录;检查是格式级的,不绑厂商。
 - **非破坏性** —— 只读,契合规范"skill 就是盘上文件夹"的模型。
 
-## 7. 它**不**负责什么
+## 7. 如何对比
+
+已有几个优秀的单点工具——这个不是开辟品类,而是**针对"本地大库"的一体化**。
+
+| | skill-librarian | [`skillcheck`](https://agentskills.io) | [`agent-skills-lint`](https://github.com/swarmclawai/agent-skills-lint) |
+|---|---|---|---|
+| description 打分 | ✅ | ✅(其专长) | — |
+| 撞名检测 | ✅ | — | ✅ |
+| **相同/近重复内容** | ✅(精确+模糊) | — | — |
+| **悬空 `[[skill]]` 链** | ✅ | — | — |
+| INDEX 生成 | ✅ | — | ✅ |
+| **候选 vs 库晋升门** | ✅ `--against` | — | — |
+| 装 skill | — | — | ✅ |
+| 单文件、stdlib+pyyaml | ✅ | — | —(Node) |
+
+只要 description 打分,`skillcheck` 更专;要**装** skill,用市场或 `agent-skills-lint`。`skill-librarian` 的位置是**审计你已经有的库**,带别人没有的去重和晋升门。
+
+## 8. 它**不**负责什么
 
 装 / 发布 / 拉取 skill —— 那些用生态的市场和各 agent 的插件管理器。`skill-librarian` 只读盘上已有的东西(以及 `--index` 时写 `INDEX.md`)。
 
-## 8. 许可
+## 9. 许可
 
 [MIT](LICENSE) © 2026 Leo Lin

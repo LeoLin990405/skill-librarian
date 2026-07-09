@@ -57,6 +57,20 @@ BOILERPLATE_HINTS = [
     "to practical problems and system design",
 ]
 TRIGGER_HINTS = ["use when", "use for", "trigger", "triggers", "触发", "用于", "用来", "when the user"]
+NEAR_DUP_RATIO = 0.90  # Jaccard threshold for "near-duplicate" (calibrated: template
+# scaffolding pushes generated skills to ~0.85-0.89 similarity; real near-dupes are ≥0.90)
+
+
+def _tokset(text: str, limit: int = 600) -> frozenset:
+    """Token set for cheap fuzzy similarity (ASCII words + CJK runs)."""
+    return frozenset(re.findall(r"[a-z0-9一-鿿]{3,}", text.lower())[:limit])
+
+
+def _jaccard(a: frozenset, b: frozenset) -> float:
+    if not a or not b:
+        return 0.0
+    union = len(a | b)
+    return len(a & b) / union if union else 0.0
 
 
 class Skill:
@@ -183,10 +197,31 @@ def run(root: Path, only: set[str] | None):
     by_hash = defaultdict(list)
     for s in skills:
         by_hash[s.body_hash()].append(s.name_dir)
+    exact_dup = set()
     for h, group in by_hash.items():
         if len(group) > 1:
+            exact_dup.update(group)
             for g in group:
                 add("error", "dup-content", g, f"内容与 {', '.join(x for x in group if x != g)} 完全相同")
+
+    # near-duplicate content (fuzzy) — catches near-identical skills exact-hash misses.
+    # Threshold calibrated on a 358-skill library: 0.85 flags ~127 template-similar pairs
+    # (noise); 0.90 isolates genuine near-dupes. See NEAR_DUP_RATIO.
+    if not only or "near-dup" in only:
+        cand = [(s, _tokset(s.raw)) for s in skills if s.name_dir not in exact_dup]
+        cand.sort(key=lambda x: len(x[1]))
+        reported = set()
+        for i, (s, ts) in enumerate(cand):
+            for s2, ts2 in cand[i + 1:]:
+                if len(ts2) > len(ts) * 1.6:  # sorted by size → prune far-apart pairs
+                    break
+                pair = frozenset((s.name_dir, s2.name_dir))
+                if pair in reported:
+                    continue
+                if _jaccard(ts, ts2) >= NEAR_DUP_RATIO:
+                    reported.add(pair)
+                    add("warn", "near-dup", s.name_dir, f"内容与 {s2.name_dir} 高度相似(≥{int(NEAR_DUP_RATIO*100)}%)")
+                    add("warn", "near-dup", s2.name_dir, f"内容与 {s.name_dir} 高度相似(≥{int(NEAR_DUP_RATIO*100)}%)")
 
     # duplicate descriptions (boilerplate cluster)
     by_desc = defaultdict(list)
@@ -220,6 +255,33 @@ def run(root: Path, only: set[str] | None):
                     add("warn", "orphan", d.name, f"{len(nested)} 个子 skill 但无顶层 SKILL.md(未并入生态)")
 
     return skills, findings
+
+
+def run_against(candidate: Path, library: Path):
+    """Lint a candidate skill dir against an existing library: flag name collisions
+    and identical/near-duplicate content vs skills already installed. Intended as a
+    promotion gate (e.g. grimoire's `gate`) before a new pack is added to a big library."""
+    lib = {s.name_dir: s for s in find_skills(library)}
+    lib_hash = {}
+    lib_tok = {}
+    for s in lib.values():
+        lib_hash.setdefault(s.body_hash(), s.name_dir)
+        lib_tok[s.name_dir] = _tokset(s.raw)
+    cand = find_skills(candidate)
+    findings = []
+    for s in cand:
+        if s.name_dir in lib:
+            findings.append(("error", "against", s.name_dir, f"与库中已有 skill 同名: {s.name_dir}"))
+        h = s.body_hash()
+        if h in lib_hash:  # candidate & library are separate roots → any hash match is a dup
+            findings.append(("error", "against", s.name_dir, f"内容与库中 {lib_hash[h]} 完全相同"))
+        else:
+            ts = _tokset(s.raw)
+            for ln, lt in lib_tok.items():
+                if ln != s.name_dir and _jaccard(ts, lt) >= NEAR_DUP_RATIO:
+                    findings.append(("warn", "against", s.name_dir, f"内容与库中 {ln} 高度相似"))
+                    break
+    return cand, findings
 
 
 def category_of(name: str) -> str:
@@ -271,7 +333,8 @@ def main() -> int:
     ap.add_argument("--root", default=DEFAULT_ROOT)
     ap.add_argument("--index", action="store_true", help="(re)write <root>/INDEX.md")
     ap.add_argument("--json", action="store_true", help="machine-readable findings")
-    ap.add_argument("--only", help="comma list: frontmatter,desc,dup-content,dup-desc,collision,deadlink,stub,orphan")
+    ap.add_argument("--only", help="comma list: frontmatter,desc,dup-content,near-dup,dup-desc,collision,deadlink,stub,orphan")
+    ap.add_argument("--against", help="lint --root as a CANDIDATE against this existing library (promotion gate)")
     ap.add_argument("--fail-level", default="error", choices=["error", "warn", "info"])
     ap.add_argument("--quiet", action="store_true")
     a = ap.parse_args()
@@ -282,7 +345,14 @@ def main() -> int:
         return 2
     only = {x.strip() for x in a.only.split(",")} if a.only else None
 
-    skills, findings = run(root, only)
+    if a.against:
+        library = Path(os.path.expanduser(a.against))
+        if not library.is_dir():
+            print(f"ERROR: --against library not found: {library}", file=sys.stderr)
+            return 2
+        skills, findings = run_against(root, library)
+    else:
+        skills, findings = run(root, only)
 
     if a.index:
         out = write_index(root, skills)
