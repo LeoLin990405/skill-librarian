@@ -1,0 +1,23 @@
+[project]
+name = "skill-librarian"
+version = "0.1.0"
+description = "Audit and index a large local Agent-Skills (SKILL.md) library — dead links, duplicates, name collisions, low-signal descriptions, stubs, orphan collections + INDEX regeneration."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Leo Lin" }]
+keywords = ["claude-code", "agent-skills", "skill.md", "linter", "agentskills.io", "codex", "cursor"]
+dependencies = ["pyyaml>=5.1"]
+
+[project.scripts]
+skill-librarian = "skills_lint:main"
+
+[project.urls]
+Homepage = "https://github.com/LeoLin990405/skill-librarian"
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+py-modules = ["skills_lint"]
