@@ -1,129 +1,211 @@
 <div align="center">
 
-<img src="images/banner.svg" alt="skill-librarian — audit &amp; index a large local Agent-Skills library" width="100%" />
-
-[![English](https://img.shields.io/badge/Language-English-2ea44f?style=for-the-badge)](README.md) &nbsp; [![中文](https://img.shields.io/badge/%E8%AF%AD%E8%A8%80-%E4%B8%AD%E6%96%87-555555?style=for-the-badge)](README.zh-CN.md)
+<img src="docs/assets/banner.svg" alt="skill-librarian banner" width="100%">
 
 # skill-librarian
 
-### Audit &amp; index a large local Agent-Skills library
+**Audit and index a large local Agent-Skills library.**
 
-<p align="center">
-  <img src="https://img.shields.io/badge/Python-3.9+-blue?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.9+" />
-  <img src="https://img.shields.io/badge/Format-SKILL.md-crimson?style=for-the-badge" alt="SKILL.md" />
-  <img src="https://img.shields.io/badge/Standard-agentskills.io-blueviolet?style=for-the-badge" alt="agentskills.io" />
-  <img src="https://img.shields.io/badge/Checks-9-purple?style=for-the-badge" alt="8 checks" />
-  <a href="https://github.com/LeoLin990405/skill-librarian/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/LeoLin990405/skill-librarian/ci.yml?branch=main&style=for-the-badge&label=CI" alt="CI" /></a>
-  <img src="https://img.shields.io/badge/License-MIT-yellowgreen?style=for-the-badge" alt="MIT" />
-</p>
+Nine checks over every `SKILL.md` · exact and fuzzy duplicate detection · dead `[[link]]` scan · candidate-vs-library gate · regenerated `INDEX.md`.
+
+[**简体中文**](README.zh-CN.md) · **English**
+
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-3DA639?style=flat-square" alt="License: MIT"></a>
+<a href="pyproject.toml"><img src="https://img.shields.io/badge/python-3.9%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.9+"></a>
+<a href="docs/reference.md"><img src="https://img.shields.io/badge/checks-9-8B5CF6?style=flat-square" alt="9 checks"></a>
+<a href="tests/test_skills_lint.py"><img src="https://img.shields.io/badge/unit_tests-16-0EA5E9?style=flat-square" alt="16 unit tests"></a>
+<a href=".github/workflows/ci.yml"><img src="https://img.shields.io/badge/ci-github%20actions-2088FF?style=flat-square&logo=githubactions&logoColor=white" alt="CI workflow"></a>
 
 </div>
 
-> The [Agent Skills](https://agentskills.io) ecosystem has plenty of ways to **install more** skills — marketplaces, registries, `npm`-style installers. `skill-librarian` is for the opposite problem: you already **own hundreds of `SKILL.md` files** and need to keep them healthy.
+> [!NOTE]
+> **Current state.** v0.1.0 is a single-file linter and indexer: [`skills_lint.py`](skills_lint.py),
+> standard library plus PyYAML, with 16 unit tests, two fixture skills, and a GitHub Actions workflow.
+> It reads a skills directory; the only file it writes is `INDEX.md`, and only with `--index`.
 
----
+## ✨ Features
 
-## Overview
+- **Nine checks in one pass.** `frontmatter`, `dup-content`, `near-dup`, `collision`, `desc`,
+  `dup-desc`, `deadlink`, `stub`, `orphan`.
+- **Exact duplicates.** Whole-file hashes after whitespace normalisation catch identical copies,
+  wherever they sit in the library.
+- **Near duplicates.** Token-set Jaccard similarity at `0.90` catches rewritten copies that the hash
+  misses; the threshold is documented as calibrated on a 358-skill library.
+- **Description scoring.** A 0–100 rubric on length, trigger phrases, boilerplate hints, and lexical
+  distinctiveness; anything below 60 raises a warning.
+- **Dead skill links.** `[[some-skill]]` targets are checked only when they look like a skill name, so
+  prose and path links stay quiet.
+- **Name collisions.** Duplicate `name:` fields are errors; shared directory-name suffixes are
+  reported as info.
+- **Promotion gate.** `--against <library>` flags name, exact-content, and near-duplicate collisions
+  before a new pack is merged.
+- **Read-only by default.** Skills are never edited or deleted; `--index` is the only write path.
+- **Any skills directory.** `--root` points at Claude Code, Codex, Cursor, or any other agent's
+  folder that follows the open `SKILL.md` format.
+- **CI-shaped output.** Exit codes follow `--fail-level`, `--json` serves machines, `--quiet` serves
+  build logs.
 
-`skill-librarian` is a single-file, dependency-light linter and indexer for a *local* Agent-Skills directory. It reads every skill on disk and reports duplicate content, boilerplate descriptions, name collisions, dead `[[wiki]]` links, weak descriptions, malformed frontmatter, stubs, and un-integrated nested collections — then regenerates a browsable `INDEX.md`. It is directory-agnostic (`--root`), so it works for Claude Code (`~/.claude/skills`), Codex, Cursor, or any agent that uses the open `SKILL.md` format.
+## 🧠 Architecture
 
-It **never deletes or rewrites** your skills. It reads, reports, and (only with `--index`) writes `INDEX.md`.
+```mermaid
+flowchart LR
+    subgraph lib["Local skills library"]
+        S["root/*/SKILL.md files"]
+        L["existing library"]
+    end
 
-```
-                 ┌─────────────────────────────┐
-  ~/.claude/     │        skill-librarian       │
-  skills/  ──▶   │  scan → 9 checks → findings  │  ──▶  report / --json
-  (SKILL.md ×N)  │            └─ --index ───────┼──▶   INDEX.md
-                 └─────────────────────────────┘        exit 0 / 1 (CI)
-```
+    subgraph tool["skills_lint.py - single file"]
+        Scan["scan + parse frontmatter"]
+        Checks["9 checks"]
+        Gate["--against gate"]
+        Index["INDEX writer"]
+    end
 
-## 1. Why
+    subgraph out["Output"]
+        Report["stdout report"]
+        JSON["--json findings"]
+        IDX["INDEX.md"]
+        Code["exit code"]
+    end
 
-A personal skill library drifts. You forge a skill from a book, clone a marketplace, rename things, and six months later you have byte-identical duplicates, dead cross-links, and forty skills whose descriptions are all the same template — so the agent can't tell them apart. Install-managers catch none of that. This does.
-
-This matters because of how the standard works. Per the [Agent Skills spec](https://agentskills.io), agents use **progressive disclosure**: at the *Discovery* stage they load **only each skill's `name` and `description`**. A vague or duplicated description means the skill silently never activates. `skill-librarian` scores exactly that surface.
-
-## 2. What it checks
-
-| check | default severity | what it means |
-|---|---|---|
-| `frontmatter` | ❌ error | missing/invalid YAML, `name` ≠ directory, missing description, BOM |
-| `dup-content` | ❌ error | byte-identical `SKILL.md` bodies |
-| `near-dup` | ⚠️ warn | ≥ 90% token-similar bodies (fuzzy; threshold calibrated so template scaffolding isn't flagged) |
-| `collision` | ❌ error / ℹ️ info | duplicate `name:` field / confusingly-identical name suffix |
-| `desc` | ⚠️ warn | description quality &lt; 60/100 (no "Use when…" trigger, too short, boilerplate) |
-| `dup-desc` | ⚠️ warn | ≥ 3 skills share the same description (retrieval noise) |
-| `deadlink` | ⚠️ warn | `[[skill]]` link pointing at a skill that doesn't exist |
-| `stub` | ⚠️ warn | `SKILL.md` &lt; 400 bytes (placeholder) |
-| `orphan` | ⚠️ warn | nested sub-skills but no top-level `SKILL.md` |
-
-## 3. Install
-
-```bash
-# one file, one dependency
-pip install pyyaml
-python skills_lint.py            # audits ~/.claude/skills by default
-
-# …or install the console script
-pip install .
-skill-librarian
-```
-
-## 4. Usage
-
-```bash
-skill-librarian                          # audit report on the default root
-skill-librarian --root ~/.codex/skills   # audit a different agent's skills dir
-skill-librarian --index                  # (re)write <root>/INDEX.md
-skill-librarian --json                   # machine-readable findings (stdout)
-skill-librarian --only dup-content,collision   # run a subset of checks
-skill-librarian --against ~/.claude/skills     # lint a candidate dir vs an existing library
-skill-librarian --quiet                  # summary + exit code only
-skill-librarian --fail-level warn        # CI: fail on warnings too
-```
-
-### Promotion gate (`--against`)
-
-`--against <library>` lints `--root` as a **candidate** and checks it against an
-existing library — flagging name collisions and identical/near-duplicate content
-*before* the candidate is merged in. This is meant as a promotion gate for skill-forging
-pipelines (e.g. [grimoire](https://github.com/LeoLin990405/grimoire-skill)'s `gate` step,
-which turns a source document into a candidate skill pack): run
-`skill-librarian --root <new-pack> --against ~/.claude/skills` and refuse the merge on a
-non-zero exit.
-
-Exit code is `0` when clean and `1` when there are findings at or above `--fail-level` (default `error`) — drop it into CI or a pre-commit hook:
-
-```yaml
-# .github/workflows/skills.yml
-- run: pip install pyyaml && python skills_lint.py --root skills --fail-level error
+    S --> Scan
+    Scan --> Checks
+    Checks --> Report
+    Checks --> JSON
+    Checks --> Index
+    Checks --> Code
+    Index --> IDX
+    S --> Gate
+    L --> Gate
+    Gate --> Code
 ```
 
-## 5. Example
+The implementation is one module, deliberately: `main()` parses arguments and picks the run mode,
+`Skill` reads one `SKILL.md` and splits its frontmatter, `run()` applies the nine checks, `run_against()`
+implements the gate, `write_index()` emits the index, and `category_of()` maps directory prefixes to
+index sections. There is no package layout, plugin API, or config file. Rules and thresholds are in
+[`docs/reference.md`](docs/reference.md).
+
+## 🚀 Quick start
+
+**Requirements:** Python 3.9+. PyYAML is the only declared dependency (`pyyaml>=5.1`); when it is not
+installed the tool falls back to a line-based frontmatter parser.
+
+```sh
+git clone https://github.com/LeoLin990405/skill-librarian.git
+cd skill-librarian
+
+python3 skills_lint.py --root tests/fixture   # audit the bundled fixture skills
+```
+
+Install the console script and point it at a real library:
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+pip install .            # installs PyYAML and the skill-librarian script
+
+skill-librarian                                # audit ~/.claude/skills
+skill-librarian --root ~/.codex/skills         # audit another agent's directory
+skill-librarian --root ~/.claude/skills --index  # audit and rewrite INDEX.md
+```
+
+Example output from a five-skill demo library (the message strings are Chinese in v0.1.0):
 
 ```text
-=== collision (1) ===
-  ❌ child-041-agent-llm-practice: name '…' 与 child-044-agent-llm-practice 重复
-=== deadlink (2) ===
-  ⚠️  book-last-great-war-gregory: [[book-2017-beckett-british-army-ww1]] → nonexistent skill
-=== dup-content (2) ===
-  ❌ fugue: identical body to fugunano
+=== deadlink (1) ===
+  ⚠️  linker: [[ghost-skill]] 指向不存在的 skill
 
-358 skills · 0 error / 12 warn / 4 info
+=== desc (1) ===
+  ⚠️  weak-note: description 质量 35/100 — 过短(<60 字符); 无触发词(Use when/Trigger/触发/用于)
+
+=== near-dup (2) ===
+  ⚠️  csv-to-markdown: 内容与 csv-to-md 高度相似(≥90%)
+  ⚠️  csv-to-md: 内容与 csv-to-markdown 高度相似(≥90%)
+
+=== stub (3) ===
+  ⚠️  linker: SKILL.md 过小(330B),疑似占位
+  ⚠️  tiny: SKILL.md 过小(82B),疑似占位
+  ⚠️  weak-note: SKILL.md 过小(220B),疑似占位
+
+5 skills · 0 error / 7 warn / 0 info
 ```
 
-## 6. How it fits the Agent Skills standard
+> [!TIP]
+> `--only` runs a subset (`--only dup-content,collision`), and `--fail-level warn` makes CI fail on
+> warnings as well as errors. `--json` writes the findings object to stdout and keeps the summary
+> line on stderr, so `skill-librarian --json > findings.json` stays clean.
 
-The [`SKILL.md` format](https://agentskills.io/specification) was created by [Anthropic](https://www.anthropic.com/), released as an open standard, and is now used by [Claude Code](https://code.claude.com/docs/en/skills), Codex, Cursor, Gemini CLI, and [30+ agents](https://agentskills.io/clients). `skill-librarian` validates against that format's ground rules — a folder with a `SKILL.md` carrying at minimum `name` + `description` — and layers on the library-health checks the spec implies but no installer enforces.
+## 🗂️ What it checks
 
-- **Discovery-stage quality** — `desc` / `dup-desc` protect the name+description surface that decides activation.
-- **Portability** — `--root` targets any agent's skills dir; the checks are format-level, not vendor-specific.
-- **Non-destructive** — read-only, matching the spec's "skills are just folders on disk" model.
+| Check | Default severity | What it means |
+|---|---|---|
+| `frontmatter` | error | Missing or invalid YAML, `name` ≠ directory, missing description |
+| `dup-content` | error | Identical `SKILL.md` files after whitespace normalisation |
+| `near-dup` | warn | ≥ 90% token similarity with another `SKILL.md` |
+| `collision` | error / info | Duplicate `name:` field / confusingly similar directory-name suffix |
+| `desc` | warn | Description quality < 60/100 (no "Use when…" trigger, too short, boilerplate) |
+| `dup-desc` | warn | ≥ 3 skills share the same description (retrieval noise) |
+| `deadlink` | warn | `[[skill]]` link pointing at a skill that does not exist |
+| `stub` | warn | `SKILL.md` < 400 bytes (placeholder) |
+| `orphan` | warn | Nested sub-skills but no top-level `SKILL.md` |
 
-## 7. How it compares
+## 🚦 Promotion gate
 
-There are excellent single-purpose tools already — this isn't a category-definer, it's an
-all-in-one tuned for a *big local library*.
+`--against <library>` lints `--root` as a **candidate** and compares it with an existing library, so a
+new pack can be refused before it is merged:
+
+```sh
+skill-librarian --root ~/incoming/new-pack --against ~/.claude/skills
+```
+
+| Severity | Rule |
+|---|---|
+| error | Candidate directory name already exists in the library |
+| error | Candidate content hash equals a library skill |
+| warn | Candidate is ≥ 90% similar to a library skill |
+
+With the default `--fail-level error`, only name and exact-content collisions exit `1`; add
+`--fail-level warn` to block near-duplicates too. The mode was built for skill-forging pipelines such
+as [grimoire](https://github.com/LeoLin990405/grimoire-skill)'s `gate` step.
+
+## 📊 Description scoring
+
+The `desc` check scores each description out of 100 and warns below 60:
+
+| Deduction | Condition |
+|---|---|
+| −40 | Shorter than 60 characters |
+| −35 | Boilerplate hint ("applying concepts from this book", …) |
+| −25 | No trigger phrase (`use when`, `trigger`, `触发`, `用于`, …) |
+| −10 | Fewer than 55% unique word tokens |
+| −5 | Longer than 1,800 characters |
+
+A missing description scores 0. Exact matching rules, thresholds, and the JSON schema are in
+[`docs/reference.md`](docs/reference.md).
+
+> [!WARNING]
+> `--index` overwrites `<root>/INDEX.md` in place. The generated file is marked "do not hand-edit"
+> and is rewritten on every `--index` run, so keep manual notes elsewhere.
+
+## 🧩 Agent Skills standard
+
+The [`SKILL.md` format](https://agentskills.io/specification) was created by
+[Anthropic](https://www.anthropic.com/), released as an open standard, and is used by
+[Claude Code](https://code.claude.com/docs/en/skills), Codex, Cursor, Gemini CLI, and
+[other clients](https://agentskills.io/clients). `skill-librarian` validates the format's ground
+rules — a folder with a `SKILL.md` carrying at least `name` + `description` — and layers the
+library-health checks that no installer enforces.
+
+- **Discovery-stage quality.** Agents load only `name` and `description` at discovery time, so
+  `desc` and `dup-desc` protect the surface that decides whether a skill ever activates.
+- **Portability.** Checks are format-level, not vendor-specific; `--root` chooses the library.
+- **Non-destructive.** The tool reads only, matching the "a skill is just a folder" model.
+
+## 🔍 Comparison
+
+The table below is from the project's original README; capability claims about other tools are as
+stated there.
 
 | | skill-librarian | [`skillcheck`](https://agentskills.io) | [`agent-skills-lint`](https://github.com/swarmclawai/agent-skills-lint) |
 |---|---|---|---|
@@ -136,14 +218,75 @@ all-in-one tuned for a *big local library*.
 | installs skills | — | — | ✅ |
 | single file, stdlib + pyyaml | ✅ | — | — (Node) |
 
-If you only need description scoring, `skillcheck` is more specialized. If you need to
-*install* skills, use a marketplace or `agent-skills-lint`. `skill-librarian`'s niche is
-**auditing a library you already own**, with dedup and gate checks the others don't do.
+## 📁 Repository layout
 
-## 8. Not this tool's job
+| Path | Contents |
+|---|---|
+| `skills_lint.py` | The whole tool: parsing, nine checks, gate, index writer, CLI |
+| `tests/test_skills_lint.py` | 16 per-check unit tests, each building a throwaway library in `tmp_path` |
+| `tests/fixture/` | Two well-formed fixture skills used by the CI audit step |
+| `docs/reference.md` | Full rules, thresholds, JSON schema, INDEX categories |
+| `docs/assets/banner.svg` | Banner used by this README |
+| `images/banner.svg` | Earlier banner asset, kept as-is |
+| `.github/workflows/ci.yml` | Unit tests plus a clean-fixture audit and index run |
+| `pyproject.toml`, `uv.lock` | Package metadata, console script, locked dependency |
 
-Installing, publishing, or fetching skills — use the ecosystem's marketplaces and each agent's plugin manager for that. `skill-librarian` only reads what's already on disk (and, with `--index`, writes `INDEX.md`).
+## 🛠️ Development
 
-## 9. License
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+pip install pyyaml pytest
 
-[MIT](LICENSE) © 2026 Leo Lin
+python3 -m pytest tests/ -q
+python3 skills_lint.py --root tests/fixture --fail-level error
+python3 skills_lint.py --root tests/fixture --index --quiet
+```
+
+The workflow in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs the same test, audit, and
+index steps on Python 3.12 for pushes to `main` and for pull requests. The fixture audit is expected to exit `0`;
+the two fixture skills differ enough to avoid `dup-content`, `near-dup`, and `dup-desc`.
+
+## 🧭 Scope & limits
+
+- **One directory level.** Discovery is `root.glob("*/SKILL.md")`; a nested collection is reported as
+  an orphan, not linted skill by skill.
+- **Lexical similarity.** `near-dup` is token-set Jaccard, not semantic similarity; a CJK run counts
+  as a single token.
+- **Chinese messages.** Human-readable findings and index headers are hard-coded in Chinese in
+  v0.1.0, including the `msg` strings in `--json` output.
+- **Optional YAML.** Without PyYAML the fallback parser keeps only top-level `key: value` lines.
+- **No cache.** Each run re-reads the library, and near-duplicate comparison grows quadratically with
+  the number of skills (reduced by a token-size prune).
+- **No fixes.** The tool never edits or deletes a skill. It is not an installer, publisher, or
+  fetcher — use the ecosystem's marketplaces for that.
+
+The repository contains no roadmap document; the list above is the current boundary, not a promise.
+
+## 🤝 Contributing
+
+Issues and pull requests are welcome. Before opening a PR:
+
+1. run `python3 -m pytest tests/ -q` and the fixture audit
+   (`python3 skills_lint.py --root tests/fixture --fail-level error`);
+2. add a focused unit test for a new check — each test builds its own tiny library in `tmp_path`;
+3. do not commit generated `INDEX.md` files, `__pycache__/`, or report artifacts;
+4. keep check names and severities stable, or document the change in both READMEs and
+   [`docs/reference.md`](docs/reference.md).
+
+If skill-librarian saves you a duplicate hunt, a ⭐ helps others find it.
+
+## 📄 License & attribution
+
+MIT — see [LICENSE](LICENSE). Copyright © 2026 Leo Lin; `pyproject.toml` declares the same license.
+No `NOTICE` or third-party attribution file is included in this repository.
+
+## ⭐ Star history
+
+<div align="center">
+
+<a href="https://star-history.com/#LeoLin990405/skill-librarian&Date">
+  <img src="https://api.star-history.com/svg?repos=LeoLin990405/skill-librarian&type=Date" alt="Star history" width="640">
+</a>
+
+</div>
